@@ -88,7 +88,7 @@
   /* Hero: a luz acende com a rolagem e o sistema vai ao ar. */
   /* Sem trechos mortos entre as etapas: cada parte da rolagem move alguma coisa. */
   html.js .hero-track {
-    height: 310svh;
+    height: 760svh;
   }
 
   html.js .hero-stage {
