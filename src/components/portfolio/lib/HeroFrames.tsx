@@ -32,9 +32,15 @@ const BLACK_END = 0.955;
 const STOPS = [70, 100, 142, 190]; // a luminária acesa, o teclado, o vidro do PC, o monitor inteiro
 const HOLD = 0.08;
 
+/**
+ * Folga no fim: a câmera chega à tela cheia antes de SCROLL_END e fica nela por END_HOLD. Quem rola
+ * rápido e deixou a câmera para trás ganha esse trecho para ela terminar o mergulho.
+ */
+const END_HOLD = 0.04;
+
 /** Pontos (p, frame) da rolagem: anda entre as paradas, proporcional aos frames de cada trecho. */
 const PATH = (() => {
-  const moving = SCROLL_END - HOLD * STOPS.length;
+  const moving = SCROLL_END - END_HOLD - HOLD * STOPS.length;
   const total = FRAMES - 1 - SCROLL_FIRST;
   const points: Array<[number, number]> = [[0, SCROLL_FIRST]];
   let p = 0;
@@ -46,7 +52,7 @@ const PATH = (() => {
     points.push([p, stop - 1]);
     from = stop - 1;
   }
-  points.push([SCROLL_END, FRAMES - 1]);
+  points.push([SCROLL_END - END_HOLD, FRAMES - 1], [SCROLL_END, FRAMES - 1]);
   return points;
 })();
 
@@ -67,6 +73,16 @@ const frameAt = (p: number) => {
  */
 const EASE = 0.12;
 const MAX_FPS = 36;
+
+/**
+ * Atraso: a partir de CATCH_UP frames atrás do destino, o limite cresce na mesma proporção (o dobro
+ * de atraso, o dobro de velocidade). No ritmo comum nada muda; rolando rápido, a câmera não fica
+ * para trás a ponto de a página chegar ao fim antes dela.
+ */
+const CATCH_UP = 24;
+
+/** Na reta final (a partir da folga), se a câmera ainda estiver atrás, ela termina o mergulho nessa velocidade. */
+const FINISH_FPS = 240;
 
 /**
  * A cena 3D do hero: uma sequência de imagens desenhada num canvas.
@@ -101,6 +117,7 @@ export function HeroFrames() {
     let walkRaf = 0;
     let position = current; // posição fracionária da câmera: o frame na tela é o arredondamento
     let lastTick = 0;
+    let lastP = 0;
 
     const show = (index: number) => {
       const images = sets[theme] ?? [];
@@ -135,7 +152,10 @@ export function HeroFrames() {
         return;
       }
       const eased = distance * (1 - Math.pow(1 - EASE, seconds * 60));
-      const limit = MAX_FPS * seconds;
+      // Sem isso, a imagem se apagava com a câmera no meio do mergulho e o site aparecia cortado.
+      const finishing = lastP >= SCROLL_END - END_HOLD;
+      const fps = finishing ? FINISH_FPS : MAX_FPS * Math.max(1, Math.abs(distance) / CATCH_UP);
+      const limit = fps * seconds;
       position += Math.sign(distance) * Math.min(limit, Math.max(Math.abs(eased), Math.min(limit, 0.6)));
       current = Math.round(position);
       show(current);
@@ -160,6 +180,7 @@ export function HeroFrames() {
 
     const sync = () => {
       const p = Number.parseFloat(track.style.getPropertyValue("--p")) || 0;
+      lastP = p;
       target = Math.round(frameAt(p));
       // Quem rola durante a entrada assume o controle: a câmera sai de onde a entrada parou.
       if (!introDone && p > 0) {
