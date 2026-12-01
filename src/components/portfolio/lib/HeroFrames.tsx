@@ -16,20 +16,57 @@ const INTRO_FPS = 15;
 const SCROLL_FIRST = INTRO_FRAMES - 1; // índice do frame 30: onde a rolagem começa
 
 /**
- * Frames 31-240 seguem a rolagem e terminam em p = 0,8 (a tela do monitor cheia).
- * De 0,8 a BLACK_END a imagem se apaga no fundo; aí a próxima seção começa a subir por cima
- * do palco (a sobreposição de 30svh está em Hero.tsx: 1 - 30 / 210 ≈ 0,857).
+ * Frames 31-240 seguem a rolagem e terminam em SCROLL_END (a tela do monitor cheia).
+ * De SCROLL_END a BLACK_END (uns 12svh) a imagem se apaga no fundo; aí a próxima seção começa a subir por cima
+ * do palco. O trecho fixo do hero tem 660svh (760svh em styles/motion.css menos a tela), e a
+ * sobreposição de 30svh está em Hero.tsx: 1 - 30 / 660 ≈ 0,955.
  */
-const SCROLL_END = 0.8;
-const BLACK_END = 0.857;
+const SCROLL_END = 0.937;
+const BLACK_END = 0.955;
 
 /**
- * Como em "O que construo", a rolagem só define o destino; a imagem anda até ele no próprio ritmo.
- * A cada quadro de tela avança uma fração da distância (EASE), entre 1 e MAX_STEP frames: rolando
- * rápido, a câmera acelera, mas passa por todas as etapas em vez de saltar.
+ * Paradas: os planos da câmera em scripts/blender/hero_scene.py (frame, base 1). Em cada uma, a
+ * rolagem continua por HOLD do trecho (uns 5 cliques da roda, meio segundo rolando num ritmo
+ * comum) e a câmera fica parada no plano.
  */
-const EASE = 0.15;
-const MAX_STEP = 2;
+const STOPS = [70, 100, 142, 190]; // a luminária acesa, o teclado, o vidro do PC, o monitor inteiro
+const HOLD = 0.08;
+
+/** Pontos (p, frame) da rolagem: anda entre as paradas, proporcional aos frames de cada trecho. */
+const PATH = (() => {
+  const moving = SCROLL_END - HOLD * STOPS.length;
+  const total = FRAMES - 1 - SCROLL_FIRST;
+  const points: Array<[number, number]> = [[0, SCROLL_FIRST]];
+  let p = 0;
+  let from = SCROLL_FIRST;
+  for (const stop of STOPS) {
+    p += ((stop - 1 - from) / total) * moving;
+    points.push([p, stop - 1]);
+    p += HOLD;
+    points.push([p, stop - 1]);
+    from = stop - 1;
+  }
+  points.push([SCROLL_END, FRAMES - 1]);
+  return points;
+})();
+
+const frameAt = (p: number) => {
+  for (let i = 1; i < PATH.length; i++) {
+    const [p1, f1] = PATH[i];
+    const [p0, f0] = PATH[i - 1];
+    if (p <= p1) return p1 === p0 ? f1 : f0 + ((p - p0) / (p1 - p0)) * (f1 - f0);
+  }
+  return FRAMES - 1;
+};
+
+/**
+ * A rolagem só define o destino; a câmera anda até ele no próprio ritmo, por tempo e não por quadro
+ * de tela (antes, num monitor de 165 Hz ela corria quase 3 vezes mais). Avança uma fração da
+ * distância (EASE a cada 1/60 s) e nunca mais que MAX_FPS frames por segundo: rolando rápido ou
+ * segurando a seta, ela passa por todos os planos em ritmo de vídeo, em vez de saltar.
+ */
+const EASE = 0.12;
+const MAX_FPS = 36;
 
 /**
  * A cena 3D do hero: uma sequência de imagens desenhada num canvas.
@@ -62,6 +99,8 @@ export function HeroFrames() {
     let introDone = reduced;
     let introRaf = 0;
     let walkRaf = 0;
+    let position = current; // posição fracionária da câmera: o frame na tela é o arredondamento
+    let lastTick = 0;
 
     const show = (index: number) => {
       const images = sets[theme] ?? [];
@@ -84,18 +123,30 @@ export function HeroFrames() {
       if (final) final.style.pointerEvents = Number.parseFloat(getComputedStyle(final).opacity) > 0.5 ? "auto" : "none";
     };
 
-    const walk = () => {
+    const walk = (now: number) => {
       walkRaf = 0;
-      const distance = target - current;
-      if (!distance) return;
-      const step = Math.min(MAX_STEP, Math.max(1, Math.round(Math.abs(distance) * EASE)));
-      current += Math.sign(distance) * step;
+      const seconds = lastTick ? Math.min(0.1, (now - lastTick) / 1000) : 1 / 60;
+      lastTick = now;
+      const distance = target - position;
+      if (Math.abs(distance) < 0.5) {
+        position = target;
+        lastTick = 0;
+        if (current !== target) show((current = target));
+        return;
+      }
+      const eased = distance * (1 - Math.pow(1 - EASE, seconds * 60));
+      const limit = MAX_FPS * seconds;
+      position += Math.sign(distance) * Math.min(limit, Math.max(Math.abs(eased), Math.min(limit, 0.6)));
+      current = Math.round(position);
       show(current);
-      if (current !== target) walkRaf = window.requestAnimationFrame(walk);
+      walkRaf = window.requestAnimationFrame(walk);
     };
 
     const startWalk = () => {
-      if (introDone && !walkRaf && current !== target) walkRaf = window.requestAnimationFrame(walk);
+      if (!introDone || walkRaf || current === target) return;
+      position = current;
+      lastTick = 0;
+      walkRaf = window.requestAnimationFrame(walk);
     };
 
     const resize = () => {
@@ -109,7 +160,7 @@ export function HeroFrames() {
 
     const sync = () => {
       const p = Number.parseFloat(track.style.getPropertyValue("--p")) || 0;
-      target = SCROLL_FIRST + Math.round(Math.min(1, p / SCROLL_END) * (FRAMES - 1 - SCROLL_FIRST));
+      target = Math.round(frameAt(p));
       // Quem rola durante a entrada assume o controle: a câmera sai de onde a entrada parou.
       if (!introDone && p > 0) {
         introDone = true;

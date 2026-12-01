@@ -30,7 +30,8 @@ const FINAL_VISIBILITY = "motion-safe:[html.js_&]:[opacity:var(--final)] focus-w
 /**
  * Com animação: a próxima seção sobe 30svh mais cedo, por cima do palco já apagado no fundo. O
  * hero é transparente (o fundo é só do palco) e vai para trás só depois do mergulho (HeroFrames).
- * Se mudar os 30svh, ajuste BLACK_END em lib/HeroFrames.tsx: 1 - 30 / 210.
+ * Se mudar os 30svh ou a altura do hero (760svh em motion.css), ajuste BLACK_END em
+ * lib/HeroFrames.tsx: 1 - 30 / (altura - 100).
  */
 const OVERLAP = "motion-safe:[html.js_&]:-mb-[30svh] motion-safe:[html.js_&]:bg-transparent";
 
